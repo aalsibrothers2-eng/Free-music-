@@ -29,6 +29,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Accept licenses and install NDK
         run: |
           yes | sdkmanager --licenses > /dev/null
@@ -45,4 +47,3 @@ jobs:
           name: FreeMusic-APK
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
-
