@@ -47,16 +47,17 @@ jobs:
           edit("app/src/main/res/values/ic_launcher_background.xml", "#FFFFFF", "#08060A")
           PY
 
-          test -f logo.png || { echo "logo.png is missing in the repository root"; exit 1; }
+          logo=1000098675.png
+          test -f "$logo" || { echo "$logo is missing in the repository root"; exit 1; }
           res=app/src/main/res
           for d in mdpi:108:74 hdpi:162:111 xhdpi:216:148 xxhdpi:324:222 xxxhdpi:432:296; do
             IFS=: read -r name canvas size <<< "$d"
             rm -f $res/mipmap-$name/ic_launcher_foreground.webp
-            convert logo.png -resize ${size}x${size} -background none -gravity center -extent ${canvas}x${canvas} $res/mipmap-$name/ic_launcher_foreground.png
+            convert "$logo" -resize ${size}x${size} -background none -gravity center -extent ${canvas}x${canvas} $res/mipmap-$name/ic_launcher_foreground.png
           done
           rm -f $res/drawable/simple_tube_one.webp
           mkdir -p $res/drawable-xxxhdpi
-          convert logo.png -resize 512x512 $res/drawable-xxxhdpi/simple_tube_one.png
+          convert "$logo" -resize 512x512 $res/drawable-xxxhdpi/simple_tube_one.png
 
       - name: Restore signing key
         uses: actions/cache@v4
