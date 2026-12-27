@@ -1,0 +1,43 @@
+name: Build Free Music APK
+
+# Free Music is a modified version of SimpleTune by Samyak Kamble (GPL-3.0).
+# https://github.com/samyak2403/Simple-Tune
+# The rename step below is the full list of changes made at build time.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Rename to Free Music
+        run: |
+          set -e
+          sed -i 's/applicationId = "com.samyak.simpletube"/applicationId = "com.aalsibrothers.freemusic"/' app/build.gradle.kts
+          sed -i 's/android:targetPackage="com.samyak.simpletube/android:targetPackage="com.aalsibrothers.freemusic/' app/src/main/res/xml-v25/shortcuts.xml app/src/debug/res/xml-v25/shortcuts.xml
+          sed -i 's/SimpleTune/Free Music/g' app/src/main/res/values/app_name.xml app/src/debug/res/values/app_name.xml app/src/main/res/values*/strings-ot.xml
+          sed -i 's/text = "SimpleTune"/text = "Free Music"/' app/src/main/java/com/samyak/simpletube/ui/screens/settings/AboutScreen.kt
+          grep -q 'com.aalsibrothers.freemusic' app/build.gradle.kts
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleArm64Debug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeMusic-APK
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
