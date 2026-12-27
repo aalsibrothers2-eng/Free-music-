@@ -29,9 +29,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-        with:
-          accept-license: true
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          echo -e "\n8933bad16c5a156d9bab6330633719468df1e14d" > "$ANDROID_HOME/licenses/android-sdk-license"
+          echo -e "\n5611f7556f8f74a7bb868e3563a3d5e75925c5d4" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          echo -e "\n84831b0e098d3a963732384a1e9e83e20e56b7c1" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
       - uses: gradle/actions/setup-gradle@v4
 
