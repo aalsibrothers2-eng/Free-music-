@@ -24,6 +24,11 @@ jobs:
           sed -i 's/text = "SimpleTune"/text = "Free Music"/' app/src/main/java/com/samyak/simpletube/ui/screens/settings/AboutScreen.kt
           grep -q 'com.aalsibrothers.freemusic' app/build.gradle.kts
 
+      - name: Install image tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+
       - name: Remove debug text and set logo
         run: |
           set -e
