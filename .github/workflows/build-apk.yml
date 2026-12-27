@@ -24,6 +24,52 @@ jobs:
           sed -i 's/text = "SimpleTune"/text = "Free Music"/' app/src/main/java/com/samyak/simpletube/ui/screens/settings/AboutScreen.kt
           grep -q 'com.aalsibrothers.freemusic' app/build.gradle.kts
 
+      - name: Remove debug text and set logo
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib, re
+          def edit(path, old, new):
+              f = pathlib.Path(path)
+              t = f.read_text()
+              assert old in t, f"not found in {path}: {old}"
+              f.write_text(t.replace(old, new, 1))
+          src = "app/src/main/java/com/samyak/simpletube/"
+          f = pathlib.Path(src + "MainActivity.kt")
+          t, n = re.subn(r"if \(BuildConfig\.DEBUG\) \{(\s*val debugColour)", r"if (false) {\1", f.read_text())
+          assert n == 1, "debug overlay not found"
+          f.write_text(t)
+          edit("app/src/debug/res/values/app_name.xml", "Free Music Debug", "Free Music")
+          wiz = src + "ui/screens/SetupWizard.kt"
+          edit(wiz, "R.drawable.launcher_monochrome", "R.drawable.simple_tube_one")
+          w = pathlib.Path(wiz)
+          w.write_text(re.sub(r"\n\s*colorFilter = ColorFilter\.tint\(MaterialTheme\.colorScheme\.primary, BlendMode\.SrcIn\),(?=\s*modifier = Modifier\s*\.clip\(CircleShape\))", "", w.read_text(), count=1))
+          edit("app/src/main/res/values/ic_launcher_background.xml", "#FFFFFF", "#08060A")
+          PY
+
+          test -f logo.png || { echo "logo.png is missing in the repository root"; exit 1; }
+          res=app/src/main/res
+          for d in mdpi:108:74 hdpi:162:111 xhdpi:216:148 xxhdpi:324:222 xxxhdpi:432:296; do
+            IFS=: read -r name canvas size <<< "$d"
+            rm -f $res/mipmap-$name/ic_launcher_foreground.webp
+            convert logo.png -resize ${size}x${size} -background none -gravity center -extent ${canvas}x${canvas} $res/mipmap-$name/ic_launcher_foreground.png
+          done
+          rm -f $res/drawable/simple_tube_one.webp
+          mkdir -p $res/drawable-xxxhdpi
+          convert logo.png -resize 512x512 $res/drawable-xxxhdpi/simple_tube_one.png
+
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: free-music-debug-keystore-v1
+
+      - name: Create signing key if missing
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
