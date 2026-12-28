@@ -1,8 +1,8 @@
 name: Build Free Music APK
 
-# Free Music is a modified version of SimpleTune by Samyak Kamble (GPL-3.0).
-# https://github.com/samyak2403/Simple-Tune
-# The rename step below is the full list of changes made at build time.
+# Free Music is a modified version of Metrolist (GPL-3.0) by MetrolistGroup.
+# Source: https://github.com/MetrolistGroup/Metrolist (tag v14.2.1)
+# The steps below are the full list of changes made at build time.
 
 on:
   workflow_dispatch:
@@ -10,67 +10,49 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Get my files (logo)
+        uses: actions/checkout@v4
         with:
-          submodules: recursive
+          path: me
 
-      - name: Rename to Free Music
-        run: |
-          set -e
-          sed -i 's/applicationId = "com.samyak.simpletube"/applicationId = "com.aalsibrothers.freemusic"/' app/build.gradle.kts
-          sed -i 's/android:targetPackage="com.samyak.simpletube/android:targetPackage="com.aalsibrothers.freemusic/' app/src/main/res/xml-v25/shortcuts.xml app/src/debug/res/xml-v25/shortcuts.xml
-          sed -i 's/SimpleTune/Free Music/g' app/src/main/res/values/app_name.xml app/src/debug/res/values/app_name.xml app/src/main/res/values*/strings-ot.xml
-          sed -i 's/text = "SimpleTune"/text = "Free Music"/' app/src/main/java/com/samyak/simpletube/ui/screens/settings/AboutScreen.kt
-          grep -q 'com.aalsibrothers.freemusic' app/build.gradle.kts
+      - name: Get Metrolist code
+        uses: actions/checkout@v4
+        with:
+          repository: MetrolistGroup/Metrolist
+          ref: v14.2.1
+          submodules: recursive
+          path: app
 
       - name: Install image tool
         run: |
           sudo apt-get update
           sudo apt-get install -y imagemagick
 
-      - name: Remove debug text and set logo
+      - name: Name, logo and update popup
+        working-directory: app
         run: |
           set -e
-          python3 - <<'PY'
-          import pathlib, re
-          def edit(path, old, new):
-              f = pathlib.Path(path)
-              t = f.read_text()
-              assert old in t, f"not found in {path}: {old}"
-              f.write_text(t.replace(old, new, 1))
-          src = "app/src/main/java/com/samyak/simpletube/"
-          f = pathlib.Path(src + "MainActivity.kt")
-          t, n = re.subn(r"if \(BuildConfig\.DEBUG\) \{(\s*val debugColour)", r"if (false) {\1", f.read_text())
-          assert n == 1, "debug overlay not found"
-          f.write_text(t)
-          edit("app/src/debug/res/values/app_name.xml", "Free Music Debug", "Free Music")
-          wiz = src + "ui/screens/SetupWizard.kt"
-          edit(wiz, "R.drawable.launcher_monochrome", "R.drawable.simple_tube_one")
-          w = pathlib.Path(wiz)
-          w.write_text(re.sub(r"\n\s*colorFilter = ColorFilter\.tint\(MaterialTheme\.colorScheme\.primary, BlendMode\.SrcIn\),(?=\s*modifier = Modifier\s*\.clip\(CircleShape\))", "", w.read_text(), count=1))
-          edit("app/src/main/res/values/ic_launcher_background.xml", "#FFFFFF", "#08060A")
-          PY
+          sed -i 's/applicationId = "com.metrolist.music"/applicationId = "com.aalsibrothers.freemusic"/' androidApp/build.gradle.kts
+          sed -i "s/versionCode = 158/versionCode = $((158 + GITHUB_RUN_NUMBER))/" androidApp/build.gradle.kts
+          sed -i 's|\(name="app_name" translatable="false">\)Metrolist<|\1Free Music<|' shared/src/commonMain/composeResources/values/strings.xml
+          grep -q 'com.aalsibrothers.freemusic' androidApp/build.gradle.kts
+          grep -q '>Free Music<' shared/src/commonMain/composeResources/values/strings.xml
 
-          logo=1000098675.png
-          test -f "$logo" || { echo "$logo is missing in the repository root"; exit 1; }
-          res=app/src/main/res
-          for d in mdpi:108:74 hdpi:162:111 xhdpi:216:148 xxhdpi:324:222 xxxhdpi:432:296; do
-            IFS=: read -r name canvas size <<< "$d"
-            rm -f $res/mipmap-$name/ic_launcher_foreground.webp
-            convert "$logo" -resize ${size}x${size} -background none -gravity center -extent ${canvas}x${canvas} $res/mipmap-$name/ic_launcher_foreground.png
-          done
-          rm -f $res/drawable/simple_tube_one.webp
+          logo="$GITHUB_WORKSPACE/me/1000098675.png"
+          test -f "$logo" || { echo "1000098675.png is missing in the repository root"; exit 1; }
+          res=androidApp/src/main/res
+          rm $res/drawable/ic_launcher_foreground.xml
           mkdir -p $res/drawable-xxxhdpi
-          convert "$logo" -resize 512x512 $res/drawable-xxxhdpi/simple_tube_one.png
+          convert "$logo" -resize 264x264 -background none -gravity center -extent 432x432 $res/drawable-xxxhdpi/ic_launcher_foreground.png
+          sed -i '/<monochrome/d' $res/mipmap-anydpi-v26/ic_launcher.xml
+          sed -i 's|<color name="ic_launcher_background">[^<]*<|<color name="ic_launcher_background">#08060A<|' $res/values*/*.xml
 
-      - name: Add update popup
-        run: |
-          set -e
-          cat > app/src/main/java/com/samyak/simpletube/UpdateDialog.kt <<'KT'
-          package com.samyak.simpletube
+          cat > androidApp/src/main/kotlin/com/metrolist/android/UpdateDialog.kt <<'KT'
+          package com.metrolist.android
 
           import androidx.compose.material3.AlertDialog
           import androidx.compose.material3.Text
@@ -120,89 +102,15 @@ jobs:
               )
           }
           KT
-          f=app/src/main/java/com/samyak/simpletube/UpdateDialog.kt
-          sed -i "s|__REPO__|$GITHUB_REPOSITORY|; s|__BUILD__|$GITHUB_RUN_NUMBER|" $f
-          main=app/src/main/java/com/samyak/simpletube/MainActivity.kt
-          sed -i 's|if (false) {|com.samyak.simpletube.UpdateDialog()\n                                if (false) {|' $main
-          grep -q 'UpdateDialog()' $main
-
-      - name: New look
-        run: |
-          set -e
+          k=androidApp/src/main/kotlin/com/metrolist/android
+          sed -i "s|__REPO__|$GITHUB_REPOSITORY|; s|__BUILD__|$GITHUB_RUN_NUMBER|" $k/UpdateDialog.kt
           python3 - <<'PY'
           import pathlib
-          src = "app/src/main/java/com/samyak/simpletube/"
-          def edit(name, old, new, count=1):
-              f = pathlib.Path(src + name)
-              t = f.read_text()
-              assert old in t, f"not found in {name}: {old}"
-              f.write_text(t.replace(old, new, count))
-
-          # 1. Maroon and coral colours in dark mode
-          edit("ui/theme/Theme.kt", "    MaterialTheme(\n        colorScheme = colorScheme,", """    val look = if (!darkTheme) colorScheme else colorScheme.copy(
-                  primary = Color(0xFFFF8E7D), onPrimary = Color(0xFF560008),
-                  primaryContainer = Color(0xFF7A2230), onPrimaryContainer = Color(0xFFFFDAD5),
-                  secondary = Color(0xFFFFB4A8), secondaryContainer = Color(0xFF7A2230),
-                  onSecondaryContainer = Color(0xFFFFDAD5),
-                  background = if (pureBlack) Color.Black else Color(0xFF230306),
-                  surface = if (pureBlack) Color.Black else Color(0xFF230306),
-                  onBackground = Color(0xFFFFE9E6), onSurface = Color(0xFFFFE9E6),
-                  onSurfaceVariant = Color(0xFFF2C4BD), surfaceTint = Color(0xFFFF8E7D),
-                  surfaceVariant = Color(0xFF4A1A20), surfaceContainer = Color(0xFF330A10),
-                  surfaceContainerLow = Color(0xFF2B060B), surfaceContainerHigh = Color(0xFF3D1117),
-                  surfaceContainerHighest = Color(0xFF4A1A20)
-              )
-
-              MaterialTheme(
-                  colorScheme = look,""")
-
-          # 2. Floating coral mini player
-          p = "ui/player/MiniPlayer.kt"
-          edit(p, """            .background(MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp))
-              ) {
-          """, """            .padding(horizontal = 12.dp, vertical = 2.dp)
-                  .clip(RoundedCornerShape(32.dp))
-                  .background(Color(0xFFFF7661))
-          ) {
-              val ink = Color(0xFF4A0008)
-              MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = ink, onSurface = ink, secondary = ink)) {
-              androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink) {
-          """)
-          edit(p, "                .fillMaxWidth()\n                .height(2.dp)", "                .fillMaxWidth()\n                .padding(horizontal = 32.dp)\n                .height(2.dp)")
-          edit(p, "\n    }\n}\n\n@Composable\nfun MiniMediaInfo", "\n        } }\n    }\n}\n\n@Composable\nfun MiniMediaInfo")
-
-          # 3. Colourful Liked and Downloaded cards
-          f = pathlib.Path(src + "ui/component/Items.kt")
+          f = pathlib.Path("androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt")
+          old = "        setContent {\n            val refreshRateMode"
           t = f.read_text()
-          a = t.index("fun AutoPlaylistListItem(")
-          b = t.index("fun PlaylistListItem(", a)
-          part = t[a:b]
-          card = "MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp),"
-          brush = 'androidx.compose.ui.graphics.Brush.linearGradient(if (playlist.id == "liked") listOf(Color(0xFFFF5E8A), Color(0xFFC21FB8)) else listOf(Color(0xFFFFC24D), Color(0xFFFF8A3D))),'
-          assert part.count(card) == 2, "cards not found"
-          part = part.replace(card, brush)
-          part = part.replace(".background(MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp))\n", "\n")
-          part = part.replace("tint = LocalContentColor.current.copy(alpha = 0.8f),", "tint = Color(0xFF3A0A12),")
-          part = part.replace("contentDescription = null,\n                modifier = Modifier\n                    .size(ListThumbnailSize / 2 + 4.dp)", "contentDescription = null,\n                tint = Color(0xFF3A0A12),\n                modifier = Modifier\n                    .size(ListThumbnailSize / 2 + 4.dp)")
-          f.write_text(t[:a] + part + t[b:])
-
-          # 4. Search button in the bottom bar
-          m = "MainActivity.kt"
-          edit(m, "navigationItems.fastForEach { screen ->\n                                            NavigationBarItem(", """navigationItems.fastForEach { screen ->
-                                                      if (screen == Screens.Library) {
-                                                          NavigationBarItem(
-                                                              selected = false,
-                                                              icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                                              label = { if (!slimNav) Text("Search") },
-                                                              onClick = { openSearchImmediately = true }
-                                                          )
-                                                      }
-                                                      NavigationBarItem(""")
-          f = pathlib.Path(src + m)
-          t = f.read_text()
-          imp = "import androidx.compose.material.icons.rounded.Search\n"
-          if imp not in t:
-              f.write_text(t.replace("import ", imp + "import ", 1))
+          assert t.count(old) == 1, "main screen not found"
+          f.write_text(t.replace(old, "        setContent {\n            UpdateDialog()\n            val refreshRateMode"))
           PY
 
       - name: Load signing key
@@ -210,39 +118,40 @@ jobs:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
           test -n "$SIGNING_KEY" || { echo "Add the SIGNING_KEY secret first"; exit 1; }
-          mkdir -p ~/.android
-          echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > ~/.android/debug.keystore
-          keytool -list -keystore ~/.android/debug.keystore -storepass android > /dev/null
-          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+          echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/free.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/free.keystore" -storepass android > /dev/null
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
+          java-version: '25'
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-      - name: Accept licenses and install NDK
-        run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "ndk;28.2.13676358"
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build APK
+      - name: Build APK (takes a long time)
+        working-directory: app
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/free.keystore
+          KEYSTORE_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
+          KEY_PASSWORD: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleArm64Debug --stacktrace
+          ./gradlew :androidApp:assembleFossRelease -x :androidApp:lintVitalFossRelease \
+            --no-daemon --no-configuration-cache \
+            "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -Dfile.encoding=UTF-8"
+          cp "$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -n 1)" "$GITHUB_WORKSPACE/FreeMusic.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FreeMusic-APK
-          path: app/build/outputs/apk/**/*.apk
+          path: FreeMusic.apk
           if-no-files-found: error
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk=$(ls app/build/outputs/apk/arm64/debug/*.apk | head -n 1)
-          cp "$apk" FreeMusic.apk
-          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of SimpleTune by Samyak Kamble (GPL-3.0). Source code: this repository."
+          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of Metrolist (GPL-3.0) by MetrolistGroup: https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1 . Changes: .github/workflows/build-apk.yml in this repository."
