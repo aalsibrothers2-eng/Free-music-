@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,16 +66,74 @@ jobs:
           mkdir -p $res/drawable-xxxhdpi
           convert "$logo" -resize 512x512 $res/drawable-xxxhdpi/simple_tube_one.png
 
-      - name: Restore signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: free-music-debug-keystore-v1
-
-      - name: Create signing key if missing
+      - name: Add update popup
         run: |
+          set -e
+          cat > app/src/main/java/com/samyak/simpletube/UpdateDialog.kt <<'KT'
+          package com.samyak.simpletube
+
+          import androidx.compose.material3.AlertDialog
+          import androidx.compose.material3.Text
+          import androidx.compose.material3.TextButton
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.platform.LocalUriHandler
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          @Composable
+          fun UpdateDialog() {
+              var downloadUrl by remember { mutableStateOf<String?>(null) }
+              LaunchedEffect(Unit) {
+                  downloadUrl = withContext(Dispatchers.IO) {
+                      runCatching {
+                          val c = URL("https://api.github.com/repos/__REPO__/releases/latest")
+                              .openConnection() as HttpURLConnection
+                          c.connectTimeout = 8000
+                          c.readTimeout = 8000
+                          val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                          val latest = json.getString("tag_name").removePrefix("v").toInt()
+                          if (latest > __BUILD__) {
+                              json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+                          } else {
+                              null
+                          }
+                      }.getOrNull()
+                  }
+              }
+              val url = downloadUrl ?: return
+              val uriHandler = LocalUriHandler.current
+              AlertDialog(
+                  onDismissRequest = {},
+                  title = { Text("Update available") },
+                  text = { Text("A new version of Free Music is ready. Please update to continue.") },
+                  confirmButton = {
+                      TextButton(onClick = { uriHandler.openUri(url) }) { Text("Update") }
+                  }
+              )
+          }
+          KT
+          f=app/src/main/java/com/samyak/simpletube/UpdateDialog.kt
+          sed -i "s|__REPO__|$GITHUB_REPOSITORY|; s|__BUILD__|$GITHUB_RUN_NUMBER|" $f
+          main=app/src/main/java/com/samyak/simpletube/MainActivity.kt
+          sed -i 's|if (false) {|com.samyak.simpletube.UpdateDialog()\n                                if (false) {|' $main
+          grep -q 'UpdateDialog()' $main
+
+      - name: Load signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          test -n "$SIGNING_KEY" || { echo "Add the SIGNING_KEY secret first"; exit 1; }
           mkdir -p ~/.android
-          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android > /dev/null
           echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
@@ -99,3 +159,11 @@ jobs:
           name: FreeMusic-APK
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=$(ls app/build/outputs/apk/arm64/debug/*.apk | head -n 1)
+          cp "$apk" FreeMusic.apk
+          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of SimpleTune by Samyak Kamble (GPL-3.0). Source code: this repository."
