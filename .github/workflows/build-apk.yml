@@ -113,6 +113,69 @@ jobs:
           f.write_text(t.replace(old, "        setContent {\n            UpdateDialog()\n            val refreshRateMode"))
           PY
 
+      - name: Count first installs (Supabase)
+        working-directory: app
+        env:
+          SUPABASE_URL: https://txvmngtfcwyrijddolqq.supabase.co
+          SUPABASE_KEY: sb_publishable_fmbxRXiGcFL7oFx39ddadg_tt-2jp1o
+        run: |
+          set -e
+          test -n "$SUPABASE_URL" || { echo "Add the SUPABASE_URL secret first"; exit 1; }
+          test -n "$SUPABASE_KEY" || { echo "Add the SUPABASE_KEY secret first"; exit 1; }
+          case "$SUPABASE_KEY" in sb_secret_*) echo "Use the publishable key, not the secret key"; exit 1;; esac
+          cat > androidApp/src/main/kotlin/com/metrolist/android/InstallCounter.kt <<'KT'
+          package com.metrolist.android
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.ui.platform.LocalContext
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.util.UUID
+
+          @Composable
+          fun InstallCounter() {
+              val context = LocalContext.current
+              LaunchedEffect(Unit) {
+                  withContext(Dispatchers.IO) {
+                      runCatching {
+                          val prefs = context.getSharedPreferences("install_counter", 0)
+                          if (!prefs.getBoolean("sent", false)) {
+                              val id = prefs.getString("id", null)
+                                  ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
+                              val c = URL("__URL__/rest/v1/installs").openConnection() as HttpURLConnection
+                              c.requestMethod = "POST"
+                              c.connectTimeout = 8000
+                              c.readTimeout = 8000
+                              c.doOutput = true
+                              c.setRequestProperty("apikey", "__KEY__")
+                              c.setRequestProperty("Content-Type", "application/json")
+                              c.setRequestProperty("Prefer", "return=minimal")
+                              c.outputStream.use { it.write(JSONObject().put("id", id).toString().toByteArray()) }
+                              val code = c.responseCode
+                              if (code in 200..299 || code == 409) prefs.edit().putBoolean("sent", true).apply()
+                          }
+                      }
+                  }
+              }
+          }
+          KT
+          python3 - <<'PY'
+          import os, pathlib
+          k = pathlib.Path("androidApp/src/main/kotlin/com/metrolist/android")
+          url = os.environ["SUPABASE_URL"].strip().rstrip("/").removesuffix("/rest/v1")
+          f = k / "InstallCounter.kt"
+          f.write_text(f.read_text().replace("__URL__", url).replace("__KEY__", os.environ["SUPABASE_KEY"].strip()))
+          m = k / "MainActivity.kt"
+          t = m.read_text()
+          old = "            UpdateDialog()\n"
+          assert t.count(old) == 1, "main screen not found"
+          m.write_text(t.replace(old, old + "            InstallCounter()\n"))
+          PY
+
       - name: Load signing key
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -154,4 +217,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of Metrolist (GPL-3.0) by MetrolistGroup: https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1 . Changes: .github/workflows/build-apk.yml in this repository."
+          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of Metrolist (GPL-3.0) by MetrolistGroup: https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1 . Changes: .github/workflows/build-apk.yml in this repository. The app sends a random ID once, to count installs."
