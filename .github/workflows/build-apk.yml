@@ -42,14 +42,23 @@ jobs:
           grep -q 'com.aalsibrothers.freemusic' androidApp/build.gradle.kts
           grep -q '>Sweet Tune<' shared/src/commonMain/composeResources/values/strings.xml
 
-          logo="$GITHUB_WORKSPACE/me/1000099515.png"
-          test -f "$logo" || { echo "1000099515.png is missing in the repository root"; exit 1; }
+          logo="$GITHUB_WORKSPACE/me/1000099520.png"
+          test -f "$logo" || { echo "1000099520.png is missing in the repository root"; exit 1; }
           res=androidApp/src/main/res
           rm $res/drawable/ic_launcher_foreground.xml
           mkdir -p $res/drawable-xxxhdpi
-          convert "$logo" -resize 264x264 -background none -gravity center -extent 432x432 $res/drawable-xxxhdpi/ic_launcher_foreground.png
+          # cut the round emblem out of the picture (drops the empty border and corner mark)
+          convert "$logo" -resize '1200x1200^' -gravity center -extent 1200x1200 -depth 8 /tmp/square.png
+          bg=$(convert /tmp/square.png -format '%[hex:p{40,40}]' info:)
+          bg="#${bg:0:6}"
+          convert /tmp/square.png -gravity center -crop 744x744+0+0 +repage /tmp/emblem.png
+          convert /tmp/emblem.png \( -size 744x744 xc:black -fill white -draw "circle 372,372 372,1" -blur 0x1 \) -alpha off -compose CopyOpacity -composite /tmp/disc.png
+          convert /tmp/disc.png -resize 270x270 -background none -gravity center -extent 432x432 $res/drawable-xxxhdpi/ic_launcher_foreground.png
+          mkdir -p androidApp/src/main/assets
+          convert /tmp/disc.png -resize 600x600 androidApp/src/main/assets/splash_logo.png
+          echo "$bg" > /tmp/bg.txt
           sed -i '/<monochrome/d' $res/mipmap-anydpi-v26/ic_launcher.xml
-          sed -i 's|<color name="ic_launcher_background">[^<]*<|<color name="ic_launcher_background">#08060A<|' $res/values*/*.xml
+          sed -i "s|<color name=\"ic_launcher_background\">[^<]*<|<color name=\"ic_launcher_background\">$bg<|" $res/values*/*.xml
 
           cat > androidApp/src/main/kotlin/com/metrolist/android/UpdateDialog.kt <<'KT'
           package com.metrolist.android
@@ -174,6 +183,319 @@ jobs:
           old = "            UpdateDialog()\n"
           assert t.count(old) == 1, "main screen not found"
           m.write_text(t.replace(old, old + "            InstallCounter()\n"))
+          PY
+
+      - name: Opening animation
+        working-directory: app
+        run: |
+          set -e
+          cat > androidApp/src/main/kotlin/com/metrolist/android/SplashAnimation.kt <<'KT'
+          package com.metrolist.android
+
+          import android.animation.Animator
+          import android.animation.AnimatorListenerAdapter
+          import android.animation.ValueAnimator
+          import android.app.Activity
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.RectF
+          import android.graphics.Typeface
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.animation.LinearInterpolator
+          import kotlin.math.abs
+          import kotlin.math.cos
+          import kotlin.math.max
+          import kotlin.math.sin
+
+          object SplashAnimation {
+              private var shown = false
+              private const val DURATION = 4000f
+
+              fun show(activity: Activity) {
+                  if (shown) return
+                  shown = true
+                  val logo = runCatching {
+                      activity.assets.open("splash_logo.png").use { BitmapFactory.decodeStream(it) }
+                  }.getOrNull() ?: return
+                  val root = activity.window.decorView as ViewGroup
+                  val view = SplashView(activity, logo)
+                  root.addView(view, ViewGroup.LayoutParams(-1, -1))
+                  ValueAnimator.ofFloat(0f, DURATION).apply {
+                      duration = DURATION.toLong()
+                      interpolator = LinearInterpolator()
+                      addUpdateListener {
+                          val ms = it.animatedValue as Float
+                          view.time = ms * 1.05f
+                          view.alpha = 1f - ((ms - 3700f) / 300f).coerceIn(0f, 1f)
+                          view.invalidate()
+                      }
+                      addListener(object : AnimatorListenerAdapter() {
+                          override fun onAnimationEnd(animation: Animator) {
+                              root.removeView(view)
+                          }
+                      })
+                      start()
+                  }
+              }
+          }
+
+          private class SplashView(activity: Activity, private val logo: Bitmap) : View(activity) {
+              var time = 0f
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+              private val box = RectF()
+              private lateinit var c: Canvas
+
+              init {
+                  isClickable = true
+              }
+
+              private fun color(hex: String, a: Float = 1f) {
+                  paint.color = Color.parseColor(hex)
+                  paint.alpha = (255 * a.coerceIn(0f, 1f)).toInt()
+                  paint.style = Paint.Style.FILL
+              }
+
+              private fun stroke(width: Float, hex: String, a: Float) {
+                  color(hex, a)
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = width
+                  paint.strokeCap = Paint.Cap.ROUND
+              }
+
+              private fun rect(l: Float, t: Float, r: Float, b: Float, rad: Float, hex: String, a: Float = 1f) {
+                  color(hex, a)
+                  box.set(l, t, r, b)
+                  c.drawRoundRect(box, rad, rad, paint)
+              }
+
+              private fun circle(x: Float, y: Float, r: Float, hex: String, a: Float = 1f) {
+                  color(hex, a)
+                  c.drawCircle(x, y, r, paint)
+              }
+
+              private fun ring(x: Float, y: Float, r: Float, w: Float, hex: String, a: Float) {
+                  stroke(w, hex, a)
+                  c.drawCircle(x, y, r, paint)
+              }
+
+              private fun arc(x: Float, y: Float, r: Float, start: Float, sweep: Float, w: Float, hex: String, a: Float = 1f) {
+                  stroke(w, hex, a)
+                  box.set(x - r, y - r, x + r, y + r)
+                  c.drawArc(box, start, sweep, false, paint)
+              }
+
+              private fun line(x0: Float, y0: Float, x1: Float, y1: Float, w: Float, hex: String, a: Float = 1f) {
+                  stroke(w, hex, a)
+                  c.drawLine(x0, y0, x1, y1, paint)
+              }
+
+              private fun note(x: Float, y: Float, s: Float, a: Float) {
+                  circle(x, y, 13f * s, "#FFFFFF", a)
+                  line(x + 11f * s, y, x + 11f * s, y - 52f * s, 6f * s, "#FFFFFF", a)
+                  line(x + 11f * s, y - 52f * s, x + 32f * s, y - 40f * s, 9f * s, "#FFFFFF", a)
+              }
+
+              private fun part(start: Float, length: Float): Float = ((time - start) / length).coerceIn(0f, 1f)
+
+              private fun easeOut(x: Float): Float = 1f - (1f - x) * (1f - x) * (1f - x)
+
+              private fun back(x: Float): Float {
+                  val y = x - 1f
+                  return 1f + y * y * (2.7f * y + 1.7f)
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  c = canvas
+                  val t = time
+                  val unit = width / 1000f
+                  val vh = height / unit
+                  val ground = vh * 0.70f
+                  val beat = abs(sin(t / 190f))
+                  val leave = easeOut(part(1900f, 500f))
+
+                  canvas.drawColor(Color.parseColor("#E8574A"))
+                  canvas.save()
+                  canvas.scale(unit, unit)
+
+                  // clouds
+                  val cloudX = floatArrayOf(120f, 640f, 380f, 850f, 60f)
+                  val cloudY = floatArrayOf(0.10f, 0.17f, 0.27f, 0.36f, 0.45f)
+                  for (i in 0..4) {
+                      val x = (cloudX[i] - t * (0.04f + 0.01f * i)).mod(1200f) - 100f
+                      val y = vh * cloudY[i]
+                      line(x - 70f, y, x + 80f, y, 5f, "#FFFFFF", 0.35f)
+                      arc(x - 15f, y, 28f, 180f, 180f, 5f, "#FFFFFF", 0.35f)
+                      arc(x + 28f, y, 18f, 180f, 180f, 5f, "#FFFFFF", 0.35f)
+                  }
+
+                  // music city
+                  canvas.save()
+                  canvas.translate(0f, leave * vh * 0.8f)
+                  for (i in 0..13) {
+                      val x = (i * 90f - t * 0.05f).mod(1260f) - 130f
+                      val h = 170f + (i * 73) % 230 + 35f * abs(sin(t / 230f + i * 1.3f))
+                      rect(x, ground - h, x + 66f, ground + 10f, 14f, "#CF4438")
+                  }
+                  for (k in 0..2) {
+                      val base = k * 1400f - t * 0.22f
+                      speaker(base + 80f, ground, beat)
+                      cassette(base + 420f, ground)
+                      radio(base + 1010f, ground)
+                  }
+                  rect(-20f, ground, 1020f, vh + 20f, 0f, "#4A2F38")
+                  for (i in 0..6) {
+                      val x = (i * 190f - t * 0.45f).mod(1330f) - 200f
+                      rect(x, ground + 130f, x + 100f, ground + 145f, 7f, "#FFF4EC", 0.5f)
+                  }
+                  canvas.restore()
+
+                  rider(ground, beat)
+
+                  // logo drops in
+                  val drop = part(2100f, 600f)
+                  if (drop > 0f) {
+                      val cy = vh * 0.38f
+                      for (j in 0..2) {
+                          val q = part(2600f + j * 220f, 800f)
+                          if (q > 0f && q < 1f) ring(500f, cy, 200f + 200f * easeOut(q), 10f * (1f - q), "#FFFFFF", 0.7f * (1f - q))
+                      }
+                      val y = -250f + (cy + 250f) * back(drop)
+                      val half = 190f * (1f + 0.05f * sin(part(2700f, 400f) * Math.PI.toFloat()))
+                      color("#FFFFFF")
+                      box.set(500f - half, y - half, 500f + half, y + half)
+                      c.drawBitmap(logo, null, box, paint)
+                  }
+
+                  // name, one letter at a time
+                  val name = "Sweet Tune"
+                  paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                  paint.textSize = 132f
+                  paint.textAlign = Paint.Align.CENTER
+                  var x = 500f - paint.measureText(name) / 2f
+                  for (i in name.indices) {
+                      val letter = name[i].toString()
+                      color("#FFFFFF")
+                      val w = paint.measureText(letter)
+                      val q = part(2450f + i * 75f, 350f)
+                      if (q > 0f) {
+                          color("#FFFFFF", q * 2f)
+                          c.drawText(letter, x + w / 2f, vh * 0.38f + 360f + 70f * (1f - back(q)), paint)
+                      }
+                      x += w
+                  }
+
+                  // loading dots
+                  for (i in 0..4) {
+                      val r = 9f + 9f * max(0f, sin(t / 130f - i * 0.9f))
+                      circle(500f + (i - 2) * 52f, vh * 0.38f + 470f, r, "#FFFFFF", part(3000f, 250f))
+                  }
+                  canvas.restore()
+              }
+
+              private fun speaker(x: Float, g: Float, beat: Float) {
+                  if (x <= -300f || x >= 1100f) return
+                  rect(x, g - 430f, x + 220f, g, 30f, "#FFF4EC")
+                  circle(x + 110f, g - 320f, 48f + 6f * beat, "#E8574A")
+                  circle(x + 110f, g - 320f, 20f, "#3D2B35")
+                  circle(x + 110f, g - 150f, 78f + 10f * beat, "#3D2B35")
+                  circle(x + 110f, g - 150f, 44f + 7f * beat, "#E8574A")
+                  circle(x + 110f, g - 150f, 16f, "#FFF4EC")
+              }
+
+              private fun cassette(x: Float, g: Float) {
+                  if (x <= -450f || x >= 1100f) return
+                  rect(x, g - 270f, x + 390f, g, 26f, "#FFD9CC")
+                  rect(x + 40f, g - 235f, x + 350f, g - 90f, 22f, "#FFF4EC")
+                  for (cx in floatArrayOf(x + 115f, x + 275f)) {
+                      circle(cx, g - 162f, 45f, "#3D2B35")
+                      circle(cx, g - 162f, 17f, "#FFF4EC")
+                      for (j in 0..2) {
+                          val an = time / 160f + j * 2.094f
+                          line(cx, g - 162f, cx + 34f * cos(an), g - 162f + 34f * sin(an), 8f, "#FFF4EC")
+                      }
+                  }
+                  rect(x + 160f, g - 70f, x + 230f, g, 14f, "#E8574A")
+              }
+
+              private fun radio(x: Float, g: Float) {
+                  if (x <= -250f || x >= 1150f) return
+                  rect(x, g - 340f, x + 170f, g, 85f, "#FFF4EC")
+                  rect(x + 45f, g - 90f, x + 125f, g, 40f, "#E8574A")
+                  circle(x + 85f, g - 240f, 38f, "#FFD9CC")
+                  circle(x + 85f, g - 240f, 16f, "#E8574A")
+                  line(x + 85f, g - 340f, x + 85f, g - 450f, 10f, "#FFF4EC")
+                  circle(x + 85f, g - 460f, 17f, "#FFF4EC")
+                  for (j in 0..1) {
+                      val q = (time / 600f + j * 0.5f) % 1f
+                      arc(x + 85f, g - 460f, 30f + 60f * q, -45f, 90f, 7f, "#FFFFFF", 1f - q)
+                      arc(x + 85f, g - 460f, 30f + 60f * q, 135f, 90f, 7f, "#FFFFFF", 1f - q)
+                  }
+              }
+
+              // the kid with headphones on a skateboard
+              private fun rider(ground: Float, beat: Float) {
+                  val gone = part(1900f, 500f)
+                  val x = -280f + 640f * easeOut(part(0f, 800f)) + 900f * gone * gone
+                  val bob = -10f * beat
+                  val y = ground + 62f
+                  c.save()
+                  c.translate(x, 0f)
+
+                  rect(-135f, y + 40f, 135f, y + 56f, 8f, "#000000", 0.22f)
+                  rect(-130f, y - 2f, 130f, y + 22f, 12f, "#FFD166")
+                  for (wx in floatArrayOf(-85f, 85f)) {
+                      circle(wx, y + 34f, 24f, "#FFF4EC")
+                      val a = time / 70f
+                      line(wx, y + 34f, wx + 17f * cos(a), y + 34f + 17f * sin(a), 7f, "#4A2F38")
+                  }
+                  line(-35f, y - 105f + bob, -60f, y - 14f, 40f, "#2E3A59")
+                  line(35f, y - 105f + bob, 60f, y - 14f, 40f, "#2E3A59")
+                  rect(-95f, y - 26f, -35f, y + 2f, 14f, "#FFFFFF")
+                  rect(35f, y - 26f, 95f, y + 2f, 14f, "#FFFFFF")
+
+                  val b = y + bob
+                  line(-55f, b - 190f, -112f, b - 130f - 20f * beat, 34f, "#FFF4EC")
+                  circle(-118f, b - 122f - 20f * beat, 19f, "#FFC9A3")
+                  line(55f, b - 190f, 116f, b - 215f - 25f * beat, 34f, "#FFF4EC")
+                  circle(124f, b - 222f - 25f * beat, 19f, "#FFC9A3")
+                  rect(-68f, b - 222f, 68f, b - 92f, 48f, "#FFF4EC")
+                  circle(0f, b - 155f, 17f, "#E8574A")
+
+                  val hy = b - 295f
+                  circle(0f, hy - 8f, 94f, "#4A2A24")
+                  circle(0f, hy + 8f, 83f, "#FFC9A3")
+                  circle(-30f, hy - 62f, 42f, "#4A2A24")
+                  circle(18f, hy - 68f, 46f, "#4A2A24")
+                  circle(55f, hy - 48f, 30f, "#4A2A24")
+                  for (ex in floatArrayOf(-30f, 30f)) arc(ex, hy + 16f, 15f, 200f, 140f, 9f, "#3D2B35")
+                  for (ex in floatArrayOf(-52f, 52f)) circle(ex, hy + 36f, 13f, "#FF8A80", 0.75f)
+                  arc(0f, hy + 36f, 22f, 25f, 130f, 9f, "#3D2B35")
+                  arc(0f, hy, 104f, 195f, 150f, 20f, "#FFFFFF")
+                  for (ex in floatArrayOf(-95f, 95f)) {
+                      rect(ex - 24f, hy - 30f, ex + 24f, hy + 48f, 22f, "#FFFFFF")
+                      rect(ex - 11f, hy - 12f, ex + 11f, hy + 30f, 11f, "#E8574A")
+                  }
+
+                  for (j in 0..3) {
+                      val q = (time / 900f + j * 0.25f) % 1f
+                      note(-130f - 200f * q, y - 330f - 160f * q + 25f * sin(q * 9f + j), 0.7f + 0.4f * q, (1f - q) * part(400f, 300f))
+                  }
+                  c.restore()
+              }
+          }
+          KT
+          sed -i "s|__BG__|$(cat /tmp/bg.txt)|" androidApp/src/main/kotlin/com/metrolist/android/SplashAnimation.kt
+          python3 - <<'PY'
+          import pathlib
+          f = pathlib.Path("androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt")
+          old = "        setContent {\n            UpdateDialog()\n"
+          t = f.read_text()
+          assert t.count(old) == 1, "main screen not found"
+          f.write_text(t.replace(old, "        SplashAnimation.show(this)\n" + old))
           PY
 
       - name: Load signing key
