@@ -1,6 +1,6 @@
-name: Build Free Music APK
+name: Build Simple Beat APK
 
-# Free Music is a modified version of Metrolist (GPL-3.0) by MetrolistGroup.
+# Simple Beat is a modified version of Metrolist (GPL-3.0) by MetrolistGroup.
 # Source: https://github.com/MetrolistGroup/Metrolist (tag v14.2.1)
 # The steps below are the full list of changes made at build time.
 
@@ -38,9 +38,9 @@ jobs:
           set -e
           sed -i 's/applicationId = "com.metrolist.music"/applicationId = "com.aalsibrothers.freemusic"/' androidApp/build.gradle.kts
           sed -i "s/versionCode = 158/versionCode = $((158 + GITHUB_RUN_NUMBER))/" androidApp/build.gradle.kts
-          sed -i 's|\(name="app_name" translatable="false">\)Metrolist<|\1Free Music<|' shared/src/commonMain/composeResources/values/strings.xml
+          sed -i 's|\(name="app_name" translatable="false">\)Metrolist<|\1Simple Beat<|' shared/src/commonMain/composeResources/values/strings.xml
           grep -q 'com.aalsibrothers.freemusic' androidApp/build.gradle.kts
-          grep -q '>Free Music<' shared/src/commonMain/composeResources/values/strings.xml
+          grep -q '>Simple Beat<' shared/src/commonMain/composeResources/values/strings.xml
 
           logo="$GITHUB_WORKSPACE/me/1000098675.png"
           test -f "$logo" || { echo "1000098675.png is missing in the repository root"; exit 1; }
@@ -95,7 +95,7 @@ jobs:
               AlertDialog(
                   onDismissRequest = {},
                   title = { Text("Update available") },
-                  text = { Text("A new version of Free Music is ready. Please update to continue.") },
+                  text = { Text("A new version of Simple Beat is ready. Please update to continue.") },
                   confirmButton = {
                       TextButton(onClick = { uriHandler.openUri(url) }) { Text("Update") }
                   }
@@ -205,16 +205,16 @@ jobs:
           ./gradlew :androidApp:assembleFossRelease -x :androidApp:lintVitalFossRelease \
             --no-daemon --no-configuration-cache \
             "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -Dfile.encoding=UTF-8"
-          cp "$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -n 1)" "$GITHUB_WORKSPACE/FreeMusic.apk"
+          cp "$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -n 1)" "$GITHUB_WORKSPACE/SimpleBeat.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FreeMusic-APK
-          path: FreeMusic.apk
+          name: SimpleBeat-APK
+          path: SimpleBeat.apk
           if-no-files-found: error
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$GITHUB_RUN_NUMBER" FreeMusic.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Free Music build $GITHUB_RUN_NUMBER" --notes "Modified version of Metrolist (GPL-3.0) by MetrolistGroup: https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1 . Changes: .github/workflows/build-apk.yml in this repository. The app sends a random ID once, to count installs."
+          gh release create "v$GITHUB_RUN_NUMBER" SimpleBeat.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Simple Beat build $GITHUB_RUN_NUMBER" --notes "Modified version of Metrolist (GPL-3.0) by MetrolistGroup: https://github.com/MetrolistGroup/Metrolist/tree/v14.2.1 . Changes: .github/workflows/build-apk.yml in this repository. The app sends a random ID once, to count installs."
