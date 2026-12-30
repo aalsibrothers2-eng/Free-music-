@@ -140,7 +140,7 @@ androidComponents {
         val baseName = listOfNotNull(variant.flavorName, variant.buildType).joinToString("-")
         variant.outputs.forEach { output ->
             (output as? com.android.build.api.variant.impl.VariantOutputImpl)?.outputFileName?.set(
-                output.versionName.map { "SimpleTune-$it-$baseName.apk" }
+                output.versionName.map { "simple beat-$it-$baseName.apk" }
             )
         }
     }
